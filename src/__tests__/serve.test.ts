@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { env, SELF } from "cloudflare:test";
 import { tamperHeader } from "./v3-helpers";
+import { STORAGE_SHIM } from "../storage-shim";
 
 async function createPage(html = "<h1>Test</h1>", filename = "test.html") {
   const res = await SELF.fetch("http://localhost/api/upload", {
@@ -205,6 +206,17 @@ describe("Update notice + revalidation", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("ETag")).not.toBe(oldEtag);
     expect(await res.text()).toContain("<h1>v2</h1>");
+  });
+
+  it("a copy cached before the storage shim is not revalidated as current", async () => {
+    const page = await createPage("<h1>Doc</h1>");
+    const { body, cookie } = await servedPreview(page);
+    const version = body.match(/V="([^"]+)"/)![1];
+    for (const old of [`"${version}.w"`, `"${version}"`]) {
+      const res = await SELF.fetch(`http://localhost/${page.id}`, { headers: { Cookie: cookie, "If-None-Match": old } });
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain(STORAGE_SHIM);
+    }
   });
 
   it("version changes on every overwrite, even back-to-back", async () => {
@@ -456,7 +468,7 @@ describe("Sealed storage", () => {
     const cookie = getCookieFromHeaders(boot.headers);
     const res = await SELF.fetch(`http://localhost/${id}`, { headers: { Cookie: cookie! } });
     expect(res.status).toBe(200);
-    expect(res.headers.get("ETag")).toBe(`"${createdAt}.w"`); // authenticated view carries the widget
+    expect(res.headers.get("ETag")).toBe(`"${createdAt}.s1.w"`); // authenticated view carries the widget
     const body = await res.text();
     expect(body).toContain("<h1>Legacy</h1>");
     const token = body.match(/T="([0-9a-f]{64})"/)![1];
