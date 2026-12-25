@@ -80,8 +80,9 @@ function isOrphan(c){return !c.anchor||!ranges[c.cid];}
 // interpolated — so innerHTML stays injection-safe.
 function pixelAvatar(seed){seed=seed||"?";var hash=seed.split("").reduce(function(h,c){return (h ^ c.charCodeAt(0)) * -5;},5)>>>2;var hue=(hash%9)*40;var bg="hsl("+hue+" 52% 30%)",fg="hsl("+hue+" 78% 72%)",cells="",i;for(i=0;i<25;i++){if(hash&(1<<(i%15))){var x=i>14?7-((i/5)|0):((i/5)|0);cells+='<rect x="'+x+'" y="'+(i%5)+'" width="1" height="1"/>';}}return '<svg viewBox="-1.5 -1.5 8 8" xmlns="http://www.w3.org/2000/svg"><rect x="-1.5" y="-1.5" width="8" height="8" fill="'+bg+'"/><g fill="'+fg+'">'+cells+'</g></svg>';}
 function refreshIdent(){identAvRef.innerHTML=pixelAvatar(me||"?");if(me){identNameRef.textContent=me;identAv2Ref.innerHTML=pixelAvatar(me);identRowRef.hidden=true;identSetRef.hidden=false;}else{identRowRef.hidden=false;identSetRef.hidden=true;}}
-// localStorage/cookie throw SecurityError under sandbox allow-scripts (opaque
-// origin), but the URL fragment is writable and survives a refresh — so persist
+// Under sandbox allow-scripts (opaque origin) cookies throw SecurityError and
+// localStorage is storage-shim.ts's in-memory stand-in, but the URL fragment is
+// writable and survives a refresh — so persist
 // the chosen name there. replaceState avoids back-button history entries.
 function persistName(){if(!me)return;var frag="hdname="+encodeURIComponent(me);try{history.replaceState(null,"","#"+frag);}catch(e){try{location.hash=frag;}catch(e2){}}}
 function restoreName(){try{var mm=/[#&]hdname=([^&]*)/.exec(location.hash||"");if(mm&&mm[1])me=decodeURIComponent(mm[1]);}catch(e){}}

@@ -81,6 +81,55 @@ test("src/pages/home.ts: a failed request shows the Worker's text, or its status
   assert.equal(await message(new Response(null, { status: 502 })), "Upload failed (HTTP 502)");
 });
 
+test("src/storage-shim.ts: stands in for storage the sandbox blocks, and only then", async () => {
+  const { STORAGE_SHIM } = await load("src/storage-shim.ts");
+  const scripts = inlineScripts(STORAGE_SHIM);
+  assert.equal(scripts.length, 1);
+  class Storage {}
+  const run = (window) => {
+    let removed = false;
+    const document = { currentScript: { remove: () => { removed = true; } } };
+    new Script(`(function(window,document){${scripts[0]}})`).runInThisContext()(window, document);
+    assert.ok(removed, "the shim removes its own tag");
+    return window;
+  };
+  const blocked = () => {
+    const window = { Storage };
+    for (const n of ["localStorage", "sessionStorage"]) {
+      Object.defineProperty(window, n, { configurable: true, get() { throw new Error("SecurityError"); } });
+    }
+    return window;
+  };
+
+  const { localStorage: l, sessionStorage: s } = run(blocked());
+  assert.ok(l instanceof Storage);
+  assert.equal(l.getItem("a"), null);
+  assert.equal(l.a, undefined);
+  l.setItem("a", 1);
+  l.b = 2;
+  assert.equal(l.getItem("a"), "1");
+  assert.equal(l.a, "1");
+  assert.equal(l.getItem("b"), "2");
+  assert.equal(l.length, 2);
+  assert.deepEqual([l.key(0), l.key(1), l.key(2)], ["a", "b", null]);
+  assert.deepEqual(Object.keys(l), ["a", "b"]);
+  assert.equal(JSON.stringify(l), '{"a":"1","b":"2"}');
+  assert.ok("a" in l && "getItem" in l && !("c" in l));
+  assert.equal(s.length, 0, "the two storages are separate");
+  l.removeItem("a");
+  delete l.b;
+  assert.equal(l.length, 0);
+  l.setItem("getItem", "x");
+  assert.equal(l.getItem("getItem"), "x", "a stored key does not hide a method");
+  l.clear();
+  assert.equal(l.length, 0);
+
+  const real = {}, working = { Storage, localStorage: real, sessionStorage: real };
+  run(working);
+  assert.ok(working.localStorage === real && working.sessionStorage === real, "working storage is left alone");
+  assert.equal(run({ localStorage: null, sessionStorage: null }).localStorage.getItem("a"), null, "null storage counts as blocked");
+});
+
 test("src/mascot.gen.ts matches mascot/ (run npm run build:mascot)", async () => {
   assert.equal(readFileSync(GEN_PATH, "utf8"), await mascotModule());
 });

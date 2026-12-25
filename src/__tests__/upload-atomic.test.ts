@@ -188,7 +188,7 @@ describe("a page rewritten between the header and body reads", () => {
     const res = await handleServe(new Request(`http://localhost/${page.id}`, { headers: { Cookie: cookie } }), envWith(bucket), page.id);
     expect(res.status).toBe(200);
     const version = (await storedHeader(page.id)).version;
-    expect(res.headers.get("ETag")).toBe(`"${version}.w"`);
+    expect(res.headers.get("ETag")).toBe(`"${version}.s1.w"`);
     const body = await res.text();
     expect(body).toContain("<p>TWO, longer than one</p>");
     expect(body).not.toContain("<p>ONE</p>");

@@ -17,6 +17,7 @@ import {
 } from "./auth";
 import { commentWidget } from "./widget";
 import { pipeThrough } from "./envelope";
+import { injectStorageShim } from "./storage-shim";
 import { passwordPage } from "./pages/password";
 import { notFoundPage } from "./pages/notfound";
 import { withTransportSecurity } from "./security";
@@ -140,6 +141,11 @@ export function injectAtBodyEnd(snippet: Uint8Array, hold = HOLD_BYTES): Transfo
   });
 }
 
+// Names what the Worker adds to a page, as part of the preview's ETag. Bump it
+// when that changes in a way open copies must pick up: the page's own version
+// stays the same then, and a 304 would keep the old additions in use.
+const INJECT_REV = "s1";
+
 const APP_HEADERS: HeadersInit = {
   "Content-Type": "text/html; charset=utf-8",
   "X-Frame-Options": "DENY",
@@ -249,13 +255,14 @@ async function previewResponse(
   // Framed (only this site's home page may frame a preview, as its upload
   // thumbnail): the page is shown, not read, so no comment widget.
   if (request.headers.get("Sec-Fetch-Dest") === "iframe") withWidget = false;
-  // `version` changes on every write, so it doubles as the cache validator.
+  // `version` changes on every write, so with INJECT_REV it doubles as the
+  // cache validator.
   // `no-cache` forces revalidation, so a plain refresh never serves a stale
   // local copy. The widget variant gets its own validator so a browser that
   // read the page anonymously and then authenticated never gets a 304 for
   // the widget-less body.
   const version = recordVersion(record);
-  const etag = withWidget ? `"${version}.w"` : `"${version}"`;
+  const etag = `"${version}.${INJECT_REV}${withWidget ? ".w" : ""}"`;
   const headers = withTransportSecurity({
     ...PREVIEW_HEADERS,
     "Cache-Control": "private, no-cache",
@@ -278,7 +285,8 @@ async function previewResponse(
   // (throttled to about once a day). HEAD, the /v probe, comment calls and
   // every refusal never get here.
   await recordVisit(env.BUCKET, id, record);
-  return new Response(pipeThrough(stream, injectAtBodyEnd(new TextEncoder().encode(inject))), {
+  const shimmed = pipeThrough(stream, injectStorageShim());
+  return new Response(pipeThrough(shimmed, injectAtBodyEnd(new TextEncoder().encode(inject))), {
     status: 200,
     headers,
   });

@@ -5,6 +5,7 @@ import { PageChangedError, verifyPassword, readPageHtml } from "../auth";
 import { derivePageKey, sealPage, sealPageV3Bytes } from "../envelope";
 import { purgeExpired } from "../cleanup";
 import { openStored, rawBody, rawUpload, storedHeader, storedObject } from "./v3-helpers";
+import { STORAGE_SHIM } from "../storage-shim";
 
 interface Created { url: string; id: string; password: string; expiresAt: string | null; public: boolean; publicUrl?: string }
 
@@ -171,23 +172,23 @@ describe("serving v3 pages", () => {
     expect(body.length).toBeGreaterThan(big.length);
     expect(body.slice(0, at)).toContain("data-htmldrop-comments");
     expect(body.slice(at)).toBe("</body></html>");
-    expect(body.startsWith("<!doctype html><body><p>0123456789abcdef</p>")).toBe(true);
+    expect(body.startsWith(`<!doctype html>${STORAGE_SHIM}<body><p>0123456789abcdef</p>`)).toBe(true);
   });
 
   it("matches </BODY > case-insensitively and appends when the tag is missing or too far from the end", async () => {
     const odd = await (await rawUpload({ filename: "o.html" }, "<html><BoDy>x</BoDy\n >\n</html>")).json<Created>();
     const oddBody = await serve(odd);
     expect(oddBody.endsWith("</BoDy\n >\n</html>")).toBe(true);
-    expect(oddBody.indexOf("<script>")).toBeLessThan(oddBody.indexOf("</BoDy"));
+    expect(oddBody.startsWith(`${STORAGE_SHIM}<html><BoDy>x<script>`)).toBe(true);
 
     const none = await (await rawUpload({ filename: "n.html" }, "<p>no body tag</p>")).json<Created>();
     const noneBody = await serve(none);
-    expect(noneBody.startsWith("<p>no body tag</p><script>")).toBe(true);
+    expect(noneBody.startsWith(`${STORAGE_SHIM}<p>no body tag</p><script>`)).toBe(true);
 
     const far = `<body>x</body>${"<!-- tail -->".repeat(30000)}`;
     const farPage = await (await rawUpload({ filename: "f.html" }, far)).json<Created>();
     const farBody = await serve(farPage);
-    expect(farBody.startsWith(far)).toBe(true);
+    expect(farBody.startsWith(STORAGE_SHIM + far)).toBe(true);
   });
 
   it("a v2 record seeded directly still serves with its version as the ETag", async () => {
@@ -200,7 +201,7 @@ describe("serving v3 pages", () => {
     const page = { id, password: "passwordpassword" } as Created;
     const res = await SELF.fetch(`http://localhost/${id}`, { headers: { Cookie: await cookieFor(page) } });
     expect(res.status).toBe(200);
-    expect(res.headers.get("ETag")).toBe('"v-old.w"');
+    expect(res.headers.get("ETag")).toBe('"v-old.s1.w"');
     const body = await res.text();
     expect(body).toContain("<h1>v2</h1>");
     expect(body.endsWith("</body>")).toBe(true);
